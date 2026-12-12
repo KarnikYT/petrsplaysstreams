@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>D3po.tv | Živé vysílání & Stream Portal</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --card: #141821;
+      --card-2: #1c222e;
+      --border: #283042;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --danger: #ef4444;
+      --success: #10b981;
+      --gold: #f59e0b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: rgba(20, 24, 33, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.15rem;
+    }
+
+    .live-badge {
+      background: var(--danger);
+      color: white;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      animation: pulse 1.8s infinite;
+    }
+
+    .live-badge.offline {
+      background: #475569;
+      animation: none;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    .nav-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 15px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: 0.2s;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #0b0d12;
+      font-weight: 700;
+    }
+
+    .btn-ghost {
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { border-color: var(--accent); }
+
+    main {
+      max-width: 1200px;
+      width: 100%;
+      margin: 24px auto;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 20px;
+      flex: 1;
+    }
+
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .player-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.5);
+    }
+
+    video, iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+
+    /* Placená brána (zobrazí se jen když je vyplněn bankovní účet a příjemce) */
+    .paywall-overlay {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, rgba(20, 24, 33, 0.94), rgba(11, 13, 18, 0.98));
+      backdrop-filter: blur(12px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      z-index: 10;
+      overflow-y: auto;
+    }
+
+    .paywall-overlay.hidden {
+      display: none;
+    }
+
+    .paywall-card {
+      max-width: 440px;
+      width: 100%;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    .price-tag {
+      display: inline-block;
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--gold);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      margin-bottom: 10px;
+    }
+
+    .bank-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin: 12px 0;
+      text-align: left;
+      font-size: 0.85rem;
+      line-height: 1.6;
+    }
+
+    .bank-box strong { color: var(--accent); }
+
+    .qr-wrap {
+      margin: 10px auto;
+      background: white;
+      padding: 8px;
+      border-radius: 8px;
+      width: 136px;
+      height: 136px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .qr-wrap img {
+      width: 120px;
+      height: 120px;
+      display: block;
+    }
+
+    .code-input-group {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    input[type="text"], input[type="password"], input[type="email"] {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      outline: none;
+    }
+
+    input:focus { border-color: var(--accent); }
+
+    .stream-meta {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-top: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .stream-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .stream-desc {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .stream-id-pill {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 0.88rem;
+      color: var(--accent);
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+
+    .panel h3 {
+      font-size: 1rem;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .chat-box {
+      height: 290px;
+      overflow-y: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 0.88rem;
+    }
+
+    .chat-msg span {
+      font-weight: 700;
+      color: var(--accent);
+      margin-right: 6px;
+    }
+
+    .tech-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.86rem;
+      gap: 10px;
+    }
+    .tech-row:last-child { border-bottom: none; }
+    .tech-row span:first-child { color: var(--muted); }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      width: 100%;
+      max-width: 440px;
+      padding: 24px;
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .form-group { margin-bottom: 14px; }
+    .form-group label {
+      display: block;
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .status-msg {
+      font-size: 0.85rem;
+      margin-top: 8px;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <span id="liveBadge" class="live-badge">LIVE</span>
+      <span>D3po.tv Stream</span>
+    </div>
+    <div class="nav-actions">
+      <button id="adminOpenBtn" class="btn-ghost" style="display:none;" onclick="openModal('adminModal')">Nastavení streamu</button>
+      <button id="authBtn" class="btn-primary" onclick="handleAuthButton()">Přihlásit se</button>
+    </div>
+  </header>
+
+  <main>
+    <div>
+      <div class="player-wrapper">
+        <video id="videoPlayer" controls playsinline></video>
+        <iframe id="iframePlayer" style="display:none;" allowfullscreen></iframe>
+
+        <!-- PLACENÁ BRÁNA (Zůstane skrytá, dokud v kódu nevyplníš bankAccount a recipientName) -->
+        <div id="paywallOverlay" class="paywall-overlay hidden">
+          <div class="paywall-card">
+            <div class="price-tag" id="paywallPriceTag">VIP PŘÍSTUP • 49 Kč</div>
+            <h3 style="margin-bottom:6px;">Placený živý přenos</h3>
+            <p style="color:var(--muted); font-size:0.85rem;">
+              Pro odemčení streamu pošli platbu na účet níže (nebo naskenuj QR kód) a zadej přístupový kód.
+            </p>
+
+            <div class="bank-box">
+              <div>Příjemce: <strong id="displayRecipient">-</strong></div>
+              <div>Číslo účtu: <strong id="displayBankAccount">-</strong></div>
+              <div>Částka: <strong id="displayAmount">49 CZK</strong></div>
+              <div>Zpráva pro příjemce: <strong id="displayPayNote">STREAM</strong></div>
+              <div class="qr-wrap">
+                <img id="qrPaymentImg" alt="QR Platba" />
+              </div>
+            </div>
+
+            <div class="code-input-group">
+              <input type="text" id="vipCodeInput" placeholder="Zadej VIP přístupový kód" />
+              <button class="btn-gold" onclick="unlockWithCode()">Odemknout</button>
+            </div>
+            <div id="paywallStatus" class="status-msg"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stream-meta">
+        <div>
+          <div id="displayTitle" class="stream-title">Načítání streamu...</div>
+          <div id="displayDesc" class="stream-desc">Připojování k serveru...</div>
+        </div>
+        <div class="stream-id-pill">
+          Stream ID: <strong id="displayStreamId">-</strong>
+        </div>
+      </div>
+    </div>
+
+    <aside class="sidebar">
+      <div class="panel">
+        <h3>Živý chat <span id="viewerUserLabel" style="font-size:0.8rem; color:var(--muted);">Nepřihlášen</span></h3>
+        <div id="chatBox" class="chat-box">
+          <div class="chat-msg"><span>Systém:</span> Načítání chatu...</div>
+        </div>
+        <div class="code-input-group">
+          <input type="text" id="chatInput" placeholder="Napiš zprávu..." onkeydown="if(event.key==='Enter') sendChat()" />
+          <button class="btn-primary" onclick="sendChat()">Odeslat</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Informace o přenosu</h3>
+        <div class="tech-row">
+          <span>Stream ID</span>
+          <span id="techStreamId" style="font-family:monospace;">-</span>
+        </div>
+        <div class="tech-row">
+          <span>Režim přístupu</span>
+          <span id="gateStatus" style="color:var(--success);">Zdarma</span>
+        </div>
+        <div class="tech-row">
+          <span>Účet diváka</span>
+          <span id="accountStatus">Host</span>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- MODAL: PŘIHLÁŠENÍ / REGISTRACE (Firebase Auth) -->
+  <div id="authModal" class="modal-backdrop" onclick="if(event.target===this) closeModal('authModal')">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="authModalTitle">Přihlášení k účtu</h3>
+        <button class="btn-ghost" onclick="closeModal('authModal')">✕</button>
+      </div>
+      <div class="form-group">
+        <label>E-mail</label>
+        <input type="email" id="loginEmail" placeholder="tvuj@email.cz" />
+      </div>
+      <div class="form-group">
+        <label>Heslo (min. 6 znaků)</label>
+        <input type="password" id="loginPass" placeholder="••••••••" />
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn-primary" style="flex:1;" onclick="loginUser()">Přihlásit se</button>
+        <button class="btn-ghost" style="flex:1;" onclick="registerUser()">Registrovat</button>
+      </div>
+      <div id="authStatus" class="status-msg"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: NASTAVENÍ STREAMU (Pouze pro admina) -->
+  <div id="adminModal" class="modal-backdrop" onclick="if(event.target===this) closeModal('adminModal')">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Nastavení vysílání (Firestore)</h3>
+        <button class="btn-ghost" onclick="closeModal('adminModal')">✕</button>
+      </div>
+      <div class="form-group">
+        <label>Název přenosu</label>
+        <input type="text" id="cfgTitle" />
+      </div>
+      <div class="form-group">
+        <label>Popis přenosu</label>
+        <input type="text" id="cfgDesc" />
+      </div>
+      <div class="form-group">
+        <label>Stream ID (např. live-01 nebo ID z EveryCordu)</label>
+        <input type="text" id="cfgStreamId" />
+      </div>
+      <div class="form-group">
+        <label>URL zdroje videa (.m3u8 HLS nebo Embed URL)</label>
+        <input type="text" id="cfgStreamUrl" placeholder="https://.../stream.m3u8" />
+      </div>
+      <div class="form-group">
+        <label>VIP přístupový kód (platí, až doplníš účet v kódu)</label>
+        <input type="text" id="cfgVipCode" />
+      </div>
+      <button class="btn-primary" style="width:100%;" onclick="saveStreamConfig()">Uložit do databáze</button>
+      <div id="adminStatus" class="status-msg"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-analytics.js";
+    import {
+      getAuth,
+      signInWithEmailAndPassword,
+      createUserWithEmailAndPassword,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      onSnapshot,
+      collection,
+      addDoc,
+      query,
+      orderBy,
+      limit,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. NASTAVENÍ PLATEBNÍ BRÁNY (DOPLŇ POZDĚJI)
+    // DOKUD JSOU bankAccount NEBO recipientName PRÁZDNÉ (""), STREAM JE ZDARMA!
+    // =========================================================================
+    const PAYMENT_CONFIG = {
+      bankAccount: "",      // Např. "123456789/0100" (nech prázdné = stream je zdarma)
+      recipientName: "",    // Např. "Petr K." (nech prázdné = stream je zdarma)
+      amountCZK: 49         // Cena v Kč, až účet vyplníš
+    };
+
+    // E-mail účtu, kterému se zobrazí tlačítko "Nastavení streamu"
+    const ADMIN_EMAIL = "smatlakp001@gmail.com";
+
+    // =========================================================================
+    // 2. TVŮJ FIREBASE CONFIG
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyAYTDkShj72D5JYptiBg_TqaTxnE1OwM0I",
+      authDomain: "petrsplays-b748a.firebaseapp.com",
+      projectId: "petrsplays-b748a",
+      storageBucket: "petrsplays-b748a.firebasestorage.app",
+      messagingSenderId: "836451767359",
+      appId: "1:836451767359:web:4cce45734001d5f291948a",
+      measurementId: "G-GZEW7FVF8K"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    getAnalytics(app);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // Výchozí data streamu (pokud ještě nejsou uložená ve Firestore)
+    let streamData = {
+      title: "Živý přenos (EveryCord SRT / RTMP)",
+      desc: "Přímý přenos z terénu.",
+      streamId: "live-01",
+      streamUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+      vipCode: "VIP2026"
+    };
+
+    let currentUser = null;
+    let isVipUnlocked = localStorage.getItem("vipUnlocked") === "true";
+    let currentHls = null;
+    let chatUnsubscribe = null;
+
+    // Zjistí, jestli už máš v kódu vyplněný bankovní účet i příjemce
+    function isPaywallActive() {
+      return (
+        PAYMENT_CONFIG.bankAccount.trim() !== "" &&
+        PAYMENT_CONFIG.recipientName.trim() !== ""
+      );
+    }
+
+    // =========================================================================
+    // 3. PŘEHRÁVAČ (HLS .m3u8 nebo EMBED)
+    // =========================================================================
+    function loadPlayer(url) {
+      const video = document.getElementById("videoPlayer");
+      const iframe = document.getElementById("iframePlayer");
+      const badge = document.getElementById("liveBadge");
+
+      if (!url || url.trim() === "") {
+        badge.textContent = "OFFLINE";
+        badge.classList.add("offline");
+        video.style.display = "none";
+        iframe.style.display = "none";
+        return;
+      }
+
+      badge.textContent = "LIVE";
+      badge.classList.remove("offline");
+
+      if (url.includes(".m3u8")) {
+        iframe.style.display = "none";
+        video.style.display = "block";
+
+        if (currentHls) {
+          currentHls.destroy();
+          currentHls = null;
+        }
+
+        if (Hls.isSupported()) {
+          currentHls = new Hls();
+          currentHls.loadSource(url);
+          currentHls.attachMedia(video);
+        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          video.src = url;
+        }
+      } else {
+        if (currentHls) {
+          currentHls.destroy();
+          currentHls = null;
+        }
+        video.style.display = "none";
+        iframe.style.display = "block";
+        iframe.src = url;
+      }
+    }
+
+    // =========================================================================
+    // 4. AKTUALIZACE ROZHRANÍ A PAYWALL LOGIKY
+    // =========================================================================
+    function renderUI() {
+      document.getElementById("displayTitle").textContent = streamData.title;
+      document.getElementById("displayDesc").textContent = streamData.desc;
+      document.getElementById("displayStreamId").textContent = streamData.streamId;
+      document.getElementById("techStreamId").textContent = streamData.streamId;
+
+      // Předvyplnění admin formuláře
+      document.getElementById("cfgTitle").value = streamData.title;
+      document.getElementById("cfgDesc").value = streamData.desc;
+      document.getElementById("cfgStreamId").value = streamData.streamId;
+      document.getElementById("cfgStreamUrl").value = streamData.streamUrl;
+      document.getElementById("cfgVipCode").value = streamData.vipCode;
+
+      const paywall = document.getElementById("paywallOverlay");
+      const gateStatus = document.getElementById("gateStatus");
+      const activePaywall = isPaywallActive();
+
+      if (!activePaywall) {
+        // Účet není vyplněný -> všechno běží zdarma
+        paywall.classList.add("hidden");
+        gateStatus.textContent = "Zdarma (účet nenastaven)";
+        gateStatus.style.color = "var(--success)";
+      } else if (isVipUnlocked || (currentUser && currentUser.email === ADMIN_EMAIL)) {
+        // Účet je vyplněný, ale divák už má odemčeno (nebo jsi to ty jako admin)
+        paywall.classList.add("hidden");
+        gateStatus.textContent = "Odemčeno (VIP)";
+        gateStatus.style.color = "var(--success)";
+      } else {
+        // Účet je vyplněný -> zobrazí se placená brána s QR platbou
+        paywall.classList.remove("hidden");
+        gateStatus.textContent = `Placený (${PAYMENT_CONFIG.amountCZK} Kč)`;
+        gateStatus.style.color = "var(--gold)";
+
+        document.getElementById("paywallPriceTag").textContent = `VIP PŘÍSTUP • ${PAYMENT_CONFIG.amountCZK} Kč`;
+        document.getElementById("displayRecipient").textContent = PAYMENT_CONFIG.recipientName;
+        document.getElementById("displayBankAccount").textContent = PAYMENT_CONFIG.bankAccount;
+        document.getElementById("displayAmount").textContent = `${PAYMENT_CONFIG.amountCZK} CZK`;
+        document.getElementById("displayPayNote").textContent = `STREAM-${streamData.streamId}`;
+
+        // Generování českého QR kódu pro platbu (Paylibo API)
+        const qrUrl = `https://api.paylibo.com/paylibo/generator/czech/image?accountNumber=${encodeURIComponent(
+          PAYMENT_CONFIG.bankAccount.split("/")[0] || ""
+        )}&bankCode=${encodeURIComponent(
+          PAYMENT_CONFIG.bankAccount.split("/")[1] || ""
+        )}&amount=${PAYMENT_CONFIG.amountCZK}&currency=CZK&message=${encodeURIComponent(
+          "STREAM-" + streamData.streamId
+        )}&size=150`;
+        document.getElementById("qrPaymentImg").src = qrUrl;
+      }
+    }
+
+    // =========================================================================
+    // 5. FIRESTORE: ŽIVÁ SYNCHRONIZACE STREAMU A CHATU
+    // =========================================================================
+    const streamDocRef = doc(db, "streams", "current");
+
+    onSnapshot(streamDocRef, (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        const urlChanged = data.streamUrl !== streamData.streamUrl;
+        const idChanged = data.streamId !== streamData.streamId;
+
+        streamData = { ...streamData, ...data };
+        renderUI();
+
+        if (urlChanged) loadPlayer(streamData.streamUrl);
+        if (idChanged) subscribeToChat(streamData.streamId);
+      } else {
+        renderUI();
+        loadPlayer(streamData.streamUrl);
+        subscribeToChat(streamData.streamId);
+      }
+    }, () => {
+      // Fallback, pokud ještě nejsou nastavená pravidla Firestore
+      renderUI();
+      loadPlayer(streamData.streamUrl);
+    });
+
+    function subscribeToChat(streamId) {
+      if (chatUnsubscribe) chatUnsubscribe();
+
+      const q = query(
+        collection(db, "stream_chats", streamId, "messages"),
+        orderBy("createdAt", "asc"),
+        limit(50)
+      );
+
+      chatUnsubscribe = onSnapshot(q, (snapshot) => {
+        const box = document.getElementById("chatBox");
+        box.innerHTML = "";
+        if (snapshot.empty) {
+          box.innerHTML = `<div class="chat-msg"><span>Systém:</span> Chat pro Stream ID <b>${streamId}</b> je prázdný.</div>`;
+          return;
+        }
+        snapshot.forEach((docSnap) => {
+          const m = docSnap.data();
+          const div = document.createElement("div");
+          div.className = "chat-msg";
+          div.innerHTML = `<span>${escapeHtml(m.author || "Divák")}:</span> ${escapeHtml(m.text || "")}`;
+          box.appendChild(div);
+        });
+        box.scrollTop = box.scrollHeight;
+      });
+    }
+
+    window.sendChat = async function () {
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      const author = currentUser ? currentUser.email.split("@")[0] : "Host";
+      input.value = "";
+
+      try {
+        await addDoc(collection(db, "stream_chats", streamData.streamId, "messages"), {
+          author,
+          text,
+          createdAt: serverTimestamp()
+        });
+      } catch (err) {
+        // Lokální zobrazení, pokud Firestore pravidla blokují nepřihlášený zápis
+        const box = document.getElementById("chatBox");
+        const div = document.createElement("div");
+        div.className = "chat-msg";
+        div.innerHTML = `<span>${escapeHtml(author)}:</span> ${escapeHtml(text)}`;
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+      }
+    };
+
+    // =========================================================================
+    // 6. FIREBASE AUTH (PŘIHLÁŠENÍ / REGISTRACE / ODHLÁŠENÍ)
+    // =========================================================================
+    onAuthStateChanged(auth, (user) => {
+      currentUser = user;
+      const authBtn = document.getElementById("authBtn");
+      const viewerLabel = document.getElementById("viewerUserLabel");
+      const accountStatus = document.getElementById("accountStatus");
+      const adminBtn = document.getElementById("adminOpenBtn");
+
+      if (user) {
+        const shortName = user.email.split("@")[0];
+        authBtn.textContent = `Odhlásit (${shortName})`;
+        viewerLabel.textContent = shortName;
+        accountStatus.textContent = user.email;
+        adminBtn.style.display = user.email === ADMIN_EMAIL ? "inline-block" : "none";
+      } else {
+        authBtn.textContent = "Přihlásit se";
+        viewerLabel.textContent = "Nepřihlášen";
+        accountStatus.textContent = "Host";
+        adminBtn.style.display = "none";
+      }
+      renderUI();
+    });
+
+    window.handleAuthButton = function () {
+      if (currentUser) {
+        signOut(auth);
+      } else {
+        openModal("authModal");
+      }
+    };
+
+    window.loginUser = async function () {
+      const email = document.getElementById("loginEmail").value.trim();
+      const pass = document.getElementById("loginPass").value;
+      const status = document.getElementById("authStatus");
+      try {
+        await signInWithEmailAndPassword(auth, email, pass);
+        status.textContent = "";
+        closeModal("authModal");
+      } catch (e) {
+        status.style.color = "var(--danger)";
+        status.textContent = "Chyba přihlášení: " + e.message;
+      }
+    };
+
+    window.registerUser = async function () {
+      const email = document.getElementById("loginEmail").value.trim();
+      const pass = document.getElementById("loginPass").value;
+      const status = document.getElementById("authStatus");
+      try {
+        await createUserWithEmailAndPassword(auth, email, pass);
+        status.textContent = "";
+        closeModal("authModal");
+      } catch (e) {
+        status.style.color = "var(--danger)";
+        status.textContent = "Chyba registrace: " + e.message;
+      }
+    };
+
+    // =========================================================================
+    // 7. ADMIN ULOŽENÍ STREAMU A ODEMČENÍ VIP KÓDEM
+    // =========================================================================
+    window.saveStreamConfig = async function () {
+      const status = document.getElementById("adminStatus");
+      const newData = {
+        title: document.getElementById("cfgTitle").value.trim(),
+        desc: document.getElementById("cfgDesc").value.trim(),
+        streamId: document.getElementById("cfgStreamId").value.trim() || "live-01",
+        streamUrl: document.getElementById("cfgStreamUrl").value.trim(),
+        vipCode: document.getElementById("cfgVipCode").value.trim()
+      };
+
+      try {
+        await setDoc(streamDocRef, newData, { merge: true });
+        status.style.color = "var(--success)";
+        status.textContent = "Uloženo do Firebase!";
+        setTimeout(() => {
+          status.textContent = "";
+          closeModal("adminModal");
+        }, 700);
+      } catch (e) {
+        status.style.color = "var(--danger)";
+        status.textContent = "Chyba zápisu do Firestore: " + e.message;
+      }
+    };
+
+    window.unlockWithCode = function () {
+      const code = document.getElementById("vipCodeInput").value.trim();
+      const status = document.getElementById("paywallStatus");
+      if (code === streamData.vipCode) {
+        isVipUnlocked = true;
+        localStorage.setItem("vipUnlocked", "true");
+        status.textContent = "";
+        renderUI();
+      } else {
+        status.style.color = "var(--danger)";
+        status.textContent = "Neplatný VIP kód.";
+      }
+    };
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    window.openModal = (id) => document.getElementById(id).classList.add("open");
+    window.closeModal = (id) => document.getElementById(id).classList.remove("open");
+
+    // První vykreslení
+    renderUI();
+    loadPlayer(streamData.streamUrl);
+    subscribeToChat(streamData.streamId);
+  </script>
+</body>
+</html>
