@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>D3po.tv | Živé vysílání & Stream Portal</title>
+  <title>D3po.tv | Živé vysílání & SRT Stream</title>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
   <style>
     :root {
@@ -148,7 +148,6 @@
       display: block;
     }
 
-    /* Placená brána (zobrazí se jen když je vyplněn bankovní účet a příjemce) */
     .paywall-overlay {
       position: absolute;
       inset: 0;
@@ -226,7 +225,7 @@
       margin-top: 10px;
     }
 
-    input[type="text"], input[type="password"], input[type="email"] {
+    input[type="text"] {
       width: 100%;
       background: var(--bg);
       border: 1px solid var(--border);
@@ -237,7 +236,7 @@
       outline: none;
     }
 
-    input:focus { border-color: var(--accent); }
+    input[type="text"]:focus { border-color: var(--accent); }
 
     .stream-meta {
       background: var(--card);
@@ -377,7 +376,7 @@
     </div>
     <div class="nav-actions">
       <button id="adminOpenBtn" class="btn-ghost" style="display:none;" onclick="openModal('adminModal')">Nastavení streamu</button>
-      <button id="authBtn" class="btn-primary" onclick="handleAuthButton()">Přihlásit se</button>
+      <button id="authBtn" class="btn-primary" onclick="handleAuthButton()">Přihlásit přes Google</button>
     </div>
   </header>
 
@@ -387,7 +386,7 @@
         <video id="videoPlayer" controls playsinline></video>
         <iframe id="iframePlayer" style="display:none;" allowfullscreen></iframe>
 
-        <!-- PLACENÁ BRÁNA (Zůstane skrytá, dokud v kódu nevyplníš bankAccount a recipientName) -->
+        <!-- PLACENÁ BRÁNA (Zůstane skrytá, dokud nevyplníš bankAccount a recipientName) -->
         <div id="paywallOverlay" class="paywall-overlay hidden">
           <div class="paywall-card">
             <div class="price-tag" id="paywallPriceTag">VIP PŘÍSTUP • 49 Kč</div>
@@ -428,7 +427,7 @@
 
     <aside class="sidebar">
       <div class="panel">
-        <h3>Živý chat <span id="viewerUserLabel" style="font-size:0.8rem; color:var(--muted);">Nepřihlášen</span></h3>
+        <h3>Živý chat <span id="viewerUserLabel" style="font-size:0.8rem; color:var(--muted);">Host</span></h3>
         <div id="chatBox" class="chat-box">
           <div class="chat-msg"><span>Systém:</span> Načítání chatu...</div>
         </div>
@@ -440,6 +439,10 @@
 
       <div class="panel">
         <h3>Informace o přenosu</h3>
+        <div class="tech-row">
+          <span>Vstup / Protokol</span>
+          <span>Vlastní SRT (EveryCord)</span>
+        </div>
         <div class="tech-row">
           <span>Stream ID</span>
           <span id="techStreamId" style="font-family:monospace;">-</span>
@@ -456,30 +459,7 @@
     </aside>
   </main>
 
-  <!-- MODAL: PŘIHLÁŠENÍ / REGISTRACE (Firebase Auth) -->
-  <div id="authModal" class="modal-backdrop" onclick="if(event.target===this) closeModal('authModal')">
-    <div class="modal">
-      <div class="modal-header">
-        <h3 id="authModalTitle">Přihlášení k účtu</h3>
-        <button class="btn-ghost" onclick="closeModal('authModal')">✕</button>
-      </div>
-      <div class="form-group">
-        <label>E-mail</label>
-        <input type="email" id="loginEmail" placeholder="tvuj@email.cz" />
-      </div>
-      <div class="form-group">
-        <label>Heslo (min. 6 znaků)</label>
-        <input type="password" id="loginPass" placeholder="••••••••" />
-      </div>
-      <div style="display:flex; gap:8px;">
-        <button class="btn-primary" style="flex:1;" onclick="loginUser()">Přihlásit se</button>
-        <button class="btn-ghost" style="flex:1;" onclick="registerUser()">Registrovat</button>
-      </div>
-      <div id="authStatus" class="status-msg"></div>
-    </div>
-  </div>
-
-  <!-- MODAL: NASTAVENÍ STREAMU (Pouze pro admina) -->
+  <!-- MODAL: NASTAVENÍ STREAMU (Pouze pro petrsplays@gmail.com) -->
   <div id="adminModal" class="modal-backdrop" onclick="if(event.target===this) closeModal('adminModal')">
     <div class="modal">
       <div class="modal-header">
@@ -495,11 +475,11 @@
         <input type="text" id="cfgDesc" />
       </div>
       <div class="form-group">
-        <label>Stream ID (např. live-01 nebo ID z EveryCordu)</label>
+        <label>Stream ID (např. live-01)</label>
         <input type="text" id="cfgStreamId" />
       </div>
       <div class="form-group">
-        <label>URL zdroje videa (.m3u8 HLS nebo Embed URL)</label>
+        <label>Webový přehrávací odkaz (.m3u8 HLS nebo Embed URL)</label>
         <input type="text" id="cfgStreamUrl" placeholder="https://.../stream.m3u8" />
       </div>
       <div class="form-group">
@@ -516,8 +496,8 @@
     import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-analytics.js";
     import {
       getAuth,
-      signInWithEmailAndPassword,
-      createUserWithEmailAndPassword,
+      GoogleAuthProvider,
+      signInWithPopup,
       signOut,
       onAuthStateChanged
     } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
@@ -539,16 +519,15 @@
     // DOKUD JSOU bankAccount NEBO recipientName PRÁZDNÉ (""), STREAM JE ZDARMA!
     // =========================================================================
     const PAYMENT_CONFIG = {
-      bankAccount: "",      // Např. "123456789/0100" (nech prázdné = stream je zdarma)
-      recipientName: "",    // Např. "Petr K." (nech prázdné = stream je zdarma)
-      amountCZK: 49         // Cena v Kč, až účet vyplníš
+      bankAccount: "",      // Např. "123456789/0100"
+      recipientName: "",    // Např. "Petr"
+      amountCZK: 49
     };
 
-    // E-mail účtu, kterému se zobrazí tlačítko "Nastavení streamu"
-    const ADMIN_EMAIL = "smatlakp001@gmail.com";
+    const ADMIN_EMAIL = "petrsplays@gmail.com";
 
     // =========================================================================
-    // 2. TVŮJ FIREBASE CONFIG
+    // 2. FIREBASE CONFIG
     // =========================================================================
     const firebaseConfig = {
       apiKey: "AIzaSyAYTDkShj72D5JYptiBg_TqaTxnE1OwM0I",
@@ -563,14 +542,14 @@
     const app = initializeApp(firebaseConfig);
     getAnalytics(app);
     const auth = getAuth(app);
+    const googleProvider = new GoogleAuthProvider();
     const db = getFirestore(app);
 
-    // Výchozí data streamu (pokud ještě nejsou uložená ve Firestore)
     let streamData = {
-      title: "Živý přenos (EveryCord SRT / RTMP)",
-      desc: "Přímý přenos z terénu.",
+      title: "Živý přenos (Vlastní SRT)",
+      desc: "Přenos z mobilu přes EveryCord (SRT).",
       streamId: "live-01",
-      streamUrl: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+      streamUrl: "",
       vipCode: "VIP2026"
     };
 
@@ -579,7 +558,6 @@
     let currentHls = null;
     let chatUnsubscribe = null;
 
-    // Zjistí, jestli už máš v kódu vyplněný bankovní účet i příjemce
     function isPaywallActive() {
       return (
         PAYMENT_CONFIG.bankAccount.trim() !== "" &&
@@ -587,9 +565,6 @@
       );
     }
 
-    // =========================================================================
-    // 3. PŘEHRÁVAČ (HLS .m3u8 nebo EMBED)
-    // =========================================================================
     function loadPlayer(url) {
       const video = document.getElementById("videoPlayer");
       const iframe = document.getElementById("iframePlayer");
@@ -633,16 +608,12 @@
       }
     }
 
-    // =========================================================================
-    // 4. AKTUALIZACE ROZHRANÍ A PAYWALL LOGIKY
-    // =========================================================================
     function renderUI() {
       document.getElementById("displayTitle").textContent = streamData.title;
       document.getElementById("displayDesc").textContent = streamData.desc;
       document.getElementById("displayStreamId").textContent = streamData.streamId;
       document.getElementById("techStreamId").textContent = streamData.streamId;
 
-      // Předvyplnění admin formuláře
       document.getElementById("cfgTitle").value = streamData.title;
       document.getElementById("cfgDesc").value = streamData.desc;
       document.getElementById("cfgStreamId").value = streamData.streamId;
@@ -654,17 +625,14 @@
       const activePaywall = isPaywallActive();
 
       if (!activePaywall) {
-        // Účet není vyplněný -> všechno běží zdarma
         paywall.classList.add("hidden");
         gateStatus.textContent = "Zdarma (účet nenastaven)";
         gateStatus.style.color = "var(--success)";
       } else if (isVipUnlocked || (currentUser && currentUser.email === ADMIN_EMAIL)) {
-        // Účet je vyplněný, ale divák už má odemčeno (nebo jsi to ty jako admin)
         paywall.classList.add("hidden");
         gateStatus.textContent = "Odemčeno (VIP)";
         gateStatus.style.color = "var(--success)";
       } else {
-        // Účet je vyplněný -> zobrazí se placená brána s QR platbou
         paywall.classList.remove("hidden");
         gateStatus.textContent = `Placený (${PAYMENT_CONFIG.amountCZK} Kč)`;
         gateStatus.style.color = "var(--gold)";
@@ -675,7 +643,6 @@
         document.getElementById("displayAmount").textContent = `${PAYMENT_CONFIG.amountCZK} CZK`;
         document.getElementById("displayPayNote").textContent = `STREAM-${streamData.streamId}`;
 
-        // Generování českého QR kódu pro platbu (Paylibo API)
         const qrUrl = `https://api.paylibo.com/paylibo/generator/czech/image?accountNumber=${encodeURIComponent(
           PAYMENT_CONFIG.bankAccount.split("/")[0] || ""
         )}&bankCode=${encodeURIComponent(
@@ -687,9 +654,6 @@
       }
     }
 
-    // =========================================================================
-    // 5. FIRESTORE: ŽIVÁ SYNCHRONIZACE STREAMU A CHATU
-    // =========================================================================
     const streamDocRef = doc(db, "streams", "current");
 
     onSnapshot(streamDocRef, (snap) => {
@@ -709,7 +673,6 @@
         subscribeToChat(streamData.streamId);
       }
     }, () => {
-      // Fallback, pokud ještě nejsou nastavená pravidla Firestore
       renderUI();
       loadPlayer(streamData.streamUrl);
     });
@@ -727,14 +690,14 @@
         const box = document.getElementById("chatBox");
         box.innerHTML = "";
         if (snapshot.empty) {
-          box.innerHTML = `<div class="chat-msg"><span>Systém:</span> Chat pro Stream ID <b>${streamId}</b> je prázdný.</div>`;
+          box.innerHTML = `<div class="chat-msg"><span>Systém:</span> Chat pro Stream ID <b>${escapeHtml(streamId)}</b> je prázdný.</div>`;
           return;
         }
         snapshot.forEach((docSnap) => {
           const m = docSnap.data();
           const div = document.createElement("div");
           div.className = "chat-msg";
-          div.innerHTML = `<span>${escapeHtml(m.author || "Divák")}:</span> ${escapeHtml(m.text || "")}`;
+          div.innerHTML = `<span>${escapeHtml(m.author || "Host")}:</span> ${escapeHtml(m.text || "")}`;
           box.appendChild(div);
         });
         box.scrollTop = box.scrollHeight;
@@ -746,7 +709,9 @@
       const text = input.value.trim();
       if (!text) return;
 
-      const author = currentUser ? currentUser.email.split("@")[0] : "Host";
+      const author = currentUser
+        ? (currentUser.displayName || currentUser.email.split("@")[0])
+        : "Host";
       input.value = "";
 
       try {
@@ -756,7 +721,6 @@
           createdAt: serverTimestamp()
         });
       } catch (err) {
-        // Lokální zobrazení, pokud Firestore pravidla blokují nepřihlášený zápis
         const box = document.getElementById("chatBox");
         const div = document.createElement("div");
         div.className = "chat-msg";
@@ -766,9 +730,6 @@
       }
     };
 
-    // =========================================================================
-    // 6. FIREBASE AUTH (PŘIHLÁŠENÍ / REGISTRACE / ODHLÁŠENÍ)
-    // =========================================================================
     onAuthStateChanged(auth, (user) => {
       currentUser = user;
       const authBtn = document.getElementById("authBtn");
@@ -777,59 +738,32 @@
       const adminBtn = document.getElementById("adminOpenBtn");
 
       if (user) {
-        const shortName = user.email.split("@")[0];
-        authBtn.textContent = `Odhlásit (${shortName})`;
-        viewerLabel.textContent = shortName;
+        const label = user.displayName || user.email.split("@")[0];
+        authBtn.textContent = `Odhlásit (${label})`;
+        viewerLabel.textContent = label;
         accountStatus.textContent = user.email;
         adminBtn.style.display = user.email === ADMIN_EMAIL ? "inline-block" : "none";
       } else {
-        authBtn.textContent = "Přihlásit se";
-        viewerLabel.textContent = "Nepřihlášen";
+        authBtn.textContent = "Přihlásit přes Google";
+        viewerLabel.textContent = "Host";
         accountStatus.textContent = "Host";
         adminBtn.style.display = "none";
       }
       renderUI();
     });
 
-    window.handleAuthButton = function () {
+    window.handleAuthButton = async function () {
       if (currentUser) {
-        signOut(auth);
+        await signOut(auth);
       } else {
-        openModal("authModal");
+        try {
+          await signInWithPopup(auth, googleProvider);
+        } catch (err) {
+          alert("Chyba Google přihlášení: " + err.message);
+        }
       }
     };
 
-    window.loginUser = async function () {
-      const email = document.getElementById("loginEmail").value.trim();
-      const pass = document.getElementById("loginPass").value;
-      const status = document.getElementById("authStatus");
-      try {
-        await signInWithEmailAndPassword(auth, email, pass);
-        status.textContent = "";
-        closeModal("authModal");
-      } catch (e) {
-        status.style.color = "var(--danger)";
-        status.textContent = "Chyba přihlášení: " + e.message;
-      }
-    };
-
-    window.registerUser = async function () {
-      const email = document.getElementById("loginEmail").value.trim();
-      const pass = document.getElementById("loginPass").value;
-      const status = document.getElementById("authStatus");
-      try {
-        await createUserWithEmailAndPassword(auth, email, pass);
-        status.textContent = "";
-        closeModal("authModal");
-      } catch (e) {
-        status.style.color = "var(--danger)";
-        status.textContent = "Chyba registrace: " + e.message;
-      }
-    };
-
-    // =========================================================================
-    // 7. ADMIN ULOŽENÍ STREAMU A ODEMČENÍ VIP KÓDEM
-    // =========================================================================
     window.saveStreamConfig = async function () {
       const status = document.getElementById("adminStatus");
       const newData = {
@@ -850,7 +784,7 @@
         }, 700);
       } catch (e) {
         status.style.color = "var(--danger)";
-        status.textContent = "Chyba zápisu do Firestore: " + e.message;
+        status.textContent = "Chyba zápisu: " + e.message;
       }
     };
 
@@ -877,7 +811,6 @@
     window.openModal = (id) => document.getElementById(id).classList.add("open");
     window.closeModal = (id) => document.getElementById(id).classList.remove("open");
 
-    // První vykreslení
     renderUI();
     loadPlayer(streamData.streamUrl);
     subscribeToChat(streamData.streamId);
