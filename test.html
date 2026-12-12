@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>D3po.tv | Živé vysílání & Archiv 30 dní</title>
+  <title>D3po.tv | Platforma & Archiv 30 dní</title>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
   <style>
     :root {
@@ -92,7 +92,7 @@
       flex-wrap: wrap;
     }
 
-    button, .btn-link {
+    button {
       cursor: pointer;
       border: none;
       border-radius: 8px;
@@ -100,7 +100,6 @@
       font-weight: 600;
       font-size: 0.88rem;
       transition: 0.2s;
-      text-decoration: none;
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -473,7 +472,7 @@
   <header>
     <div class="brand">
       <span id="liveBadge" class="live-badge">LIVE</span>
-      <a href="index.html" onclick="returnToLive(event)">D3po.tv Stream</a>
+      <a href="index.html" onclick="returnToLive(event)">D3po.tv Platforma</a>
     </div>
     <div class="nav-actions">
       <button id="backLiveBtn" class="btn-ghost" style="display:none;" onclick="returnToLive(event)">Zpět na živý stream</button>
@@ -488,28 +487,28 @@
         <video id="videoPlayer" controls playsinline></video>
         <iframe id="iframePlayer" style="display:none;" allowfullscreen></iframe>
 
-        <!-- PLACENÁ BRÁNA (Zůstane skrytá, dokud nevyplníš bankAccount a recipientName) -->
+        <!-- PLATBA ZA CELOU PLATFORMU (Skrytá, dokud nejsou vyplněny bankAccount a recipientName) -->
         <div id="paywallOverlay" class="paywall-overlay hidden">
           <div class="paywall-card">
-            <div class="price-tag" id="paywallPriceTag">VIP PŘÍSTUP • 49 Kč</div>
-            <h3 style="margin-bottom:6px;">Placený živý přenos</h3>
+            <div class="price-tag" id="paywallPriceTag">VIP PLATFORMA • 49 Kč</div>
+            <h3 style="margin-bottom:6px;">Přístup k celé platformě</h3>
             <p style="color:var(--muted); font-size:0.85rem;">
-              Pro odemčení streamu pošli platbu na účet níže (nebo naskenuj QR kód) a zadej přístupový kód.
+              Jedna platba odemkne všechny streamy i 30denní archiv na této platformě. Pošli platbu a zadej VIP kód.
             </p>
 
             <div class="bank-box">
               <div>Příjemce: <strong id="displayRecipient">-</strong></div>
               <div>Číslo účtu: <strong id="displayBankAccount">-</strong></div>
-              <div>Částka: <strong id="displayAmount">135 CZK</strong></div>
-              <div>Zpráva pro příjemce: <strong id="displayPayNote">STREAM</strong></div>
+              <div>Částka: <strong id="displayAmount">49 CZK</strong></div>
+              <div>Zpráva pro příjemce: <strong id="displayPayNote">PLATFORM-VIP</strong></div>
               <div class="qr-wrap">
                 <img id="qrPaymentImg" alt="QR Platba" />
               </div>
             </div>
 
             <div class="code-input-group">
-              <input type="text" id="vipCodeInput" placeholder="Zadej VIP přístupový kód" />
-              <button class="btn-gold" onclick="unlockWithCode()">Odemknout</button>
+              <input type="text" id="vipCodeInput" placeholder="Zadej VIP kód celé platformy" />
+              <button class="btn-gold" onclick="unlockPlatformWithCode()">Odemknout</button>
             </div>
             <div id="paywallStatus" class="status-msg"></div>
           </div>
@@ -573,7 +572,7 @@
           <span id="techStreamId" style="font-family:monospace;">-</span>
         </div>
         <div class="tech-row">
-          <span>Režim přístupu</span>
+          <span>Přístup k platformě</span>
           <span id="gateStatus" style="color:var(--success);">Zdarma</span>
         </div>
         <div class="tech-row">
@@ -608,7 +607,7 @@
         <input type="text" id="cfgStreamUrl" placeholder="https://player.xtreamcast.co/embed/..." />
       </div>
       <div class="form-group">
-        <label>VIP přístupový kód (platí, až doplníš účet v kódu)</label>
+        <label>VIP kód pro celou platformu</label>
         <input type="text" id="cfgVipCode" />
       </div>
       <button class="btn-primary" style="width:100%;" onclick="saveStreamConfig()">Uložit do databáze a archivu (30 dní)</button>
@@ -623,6 +622,7 @@
       getAuth,
       GoogleAuthProvider,
       signInWithPopup,
+      signInWithRedirect,
       signOut,
       onAuthStateChanged
     } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
@@ -640,17 +640,18 @@
     } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
 
     // =========================================================================
-    // 1. NASTAVENÍ PLATEBNÍ BRÁNY (DOPLŇ POZDĚJI)
-    // DOKUD JSOU bankAccount NEBO recipientName PRÁZDNÉ (""), STREAM JE ZDARMA!
+    // 1. PLATBA ZA CELOU PLATFORMU
+    // Dokud jsou bankAccount nebo recipientName prázdné (""), platforma je zdarma.
     // =========================================================================
     const PAYMENT_CONFIG = {
-      bankAccount: 133141122/3313,      // Např. "123456789/0100"
-      recipientName: test,    // Např. "Petr"
-      amountCZK: 135
+      bankAccount: "444555666/1234",      // Např. "123456789/0100"
+      recipientName: "test",    // Např. "Petr"
+      amountCZK: 0
     };
 
     const ADMIN_EMAIL = "petrsplays@gmail.com";
     const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+    const PLATFORM_UNLOCK_KEY = "d3po_platform_vip_unlocked";
 
     // =========================================================================
     // 2. FIREBASE CONFIG
@@ -682,7 +683,7 @@
     let activeStreamData = { ...liveStreamData };
     let history30Days = [];
     let currentUser = null;
-    let isVipUnlocked = localStorage.getItem("vipUnlocked") === "true";
+    let isPlatformUnlocked = localStorage.getItem(PLATFORM_UNLOCK_KEY) === "true";
     let currentHls = null;
     let chatUnsubscribe = null;
 
@@ -727,7 +728,7 @@
       window.location.href = url.toString();
     };
 
-    function isPaywallActive() {
+    function isPlatformPaywallActive() {
       return (
         PAYMENT_CONFIG.bankAccount.trim() !== "" &&
         PAYMENT_CONFIG.recipientName.trim() !== ""
@@ -792,7 +793,7 @@
 
         const dateLabel = item.savedAtMs
           ? new Date(item.savedAtMs).toLocaleString("cs-CZ")
-          : "Nedávno";
+          : "Uloženo";
 
         const embedPreview = item.streamUrl && !item.streamUrl.includes(".m3u8")
           ? `<iframe src="${escapeAttr(item.streamUrl)}" loading="lazy" allowfullscreen></iframe>`
@@ -830,33 +831,33 @@
 
       const paywall = document.getElementById("paywallOverlay");
       const gateStatus = document.getElementById("gateStatus");
-      const activePaywall = isPaywallActive();
+      const activePaywall = isPlatformPaywallActive();
 
       if (!activePaywall) {
         paywall.classList.add("hidden");
         gateStatus.textContent = "Zdarma (účet nenastaven)";
         gateStatus.style.color = "var(--success)";
-      } else if (isVipUnlocked || (currentUser && currentUser.email === ADMIN_EMAIL)) {
+      } else if (isPlatformUnlocked || (currentUser && currentUser.email === ADMIN_EMAIL)) {
         paywall.classList.add("hidden");
-        gateStatus.textContent = "Odemčeno (VIP)";
+        gateStatus.textContent = "Odemčeno (celá platforma)";
         gateStatus.style.color = "var(--success)";
       } else {
         paywall.classList.remove("hidden");
-        gateStatus.textContent = `Placený (${PAYMENT_CONFIG.amountCZK} Kč)`;
+        gateStatus.textContent = `Placená platforma (${PAYMENT_CONFIG.amountCZK} Kč)`;
         gateStatus.style.color = "var(--gold)";
 
-        document.getElementById("paywallPriceTag").textContent = `VIP PŘÍSTUP • ${PAYMENT_CONFIG.amountCZK} Kč`;
+        document.getElementById("paywallPriceTag").textContent = `VIP PLATFORMA • ${PAYMENT_CONFIG.amountCZK} Kč`;
         document.getElementById("displayRecipient").textContent = PAYMENT_CONFIG.recipientName;
         document.getElementById("displayBankAccount").textContent = PAYMENT_CONFIG.bankAccount;
         document.getElementById("displayAmount").textContent = `${PAYMENT_CONFIG.amountCZK} CZK`;
-        document.getElementById("displayPayNote").textContent = `STREAM-${activeStreamData.streamId}`;
+        document.getElementById("displayPayNote").textContent = "PLATFORM-VIP";
 
         const qrUrl = `https://api.paylibo.com/paylibo/generator/czech/image?accountNumber=${encodeURIComponent(
           PAYMENT_CONFIG.bankAccount.split("/")[0] || ""
         )}&bankCode=${encodeURIComponent(
           PAYMENT_CONFIG.bankAccount.split("/")[1] || ""
         )}&amount=${PAYMENT_CONFIG.amountCZK}&currency=CZK&message=${encodeURIComponent(
-          "STREAM-" + activeStreamData.streamId
+          "PLATFORM-VIP"
         )}&size=150`;
         document.getElementById("qrPaymentImg").src = qrUrl;
       }
@@ -883,8 +884,7 @@
 
     const historyQuery = query(
       collection(db, "stream_history"),
-      orderBy("savedAtMs", "desc"),
-      limit(50)
+      limit(100)
     );
 
     onSnapshot(historyQuery, (snapshot) => {
@@ -904,6 +904,7 @@
           });
         }
       });
+      items.sort((a, b) => b.savedAtMs - a.savedAtMs);
       history30Days = items;
       renderHistoryGrid();
 
@@ -1047,7 +1048,11 @@
         try {
           await signInWithPopup(auth, googleProvider);
         } catch (err) {
-          alert("Chyba Google přihlášení: " + err.message);
+          if (err?.code === "auth/popup-blocked" || err?.code === "auth/cancelled-popup-request") {
+            await signInWithRedirect(auth, googleProvider);
+          } else {
+            alert("Chyba Google přihlášení: " + (err?.message || err));
+          }
         }
       }
     };
@@ -1090,17 +1095,17 @@
       }
     };
 
-    window.unlockWithCode = function () {
+    window.unlockPlatformWithCode = function () {
       const code = document.getElementById("vipCodeInput").value.trim();
       const status = document.getElementById("paywallStatus");
-      if (code === activeStreamData.vipCode) {
-        isVipUnlocked = true;
-        localStorage.setItem("vipUnlocked", "true");
+      if (code === activeStreamData.vipCode || code === liveStreamData.vipCode) {
+        isPlatformUnlocked = true;
+        localStorage.setItem(PLATFORM_UNLOCK_KEY, "true");
         status.textContent = "";
         renderUI();
       } else {
         status.style.color = "var(--danger)";
-        status.textContent = "Neplatný VIP kód.";
+        status.textContent = "Neplatný VIP kód pro platformu.";
       }
     };
 
